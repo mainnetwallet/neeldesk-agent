@@ -17,11 +17,6 @@ def classify(candles: list[Candle], shock_atr_mult: float = 2.5, news_shock: boo
     atrs = [a / c for a, c in zip(ind.atr(candles), closes) if a is not None]
     if news_shock or (len(atrs) > 20 and atrs[-1] > shock_atr_mult * median(atrs[-120:])):
         return SHOCK
-    widths = [w for w in ind.bollinger(closes)[3] if w is not None][-120:]
-    if len(widths) >= 50:
-        rank = sum(w < widths[-1] for w in widths) / len(widths)
-        if rank < 0.20:
-            return SQUEEZE
     adx = ind.adx(candles)[-1]
     ema50 = ind.ema(closes, 50)
     if adx is None or ema50[-6] is None:
@@ -29,6 +24,9 @@ def classify(candles: list[Candle], shock_atr_mult: float = 2.5, news_shock: boo
     slope = ema50[-1] - ema50[-6]
     if adx > 25 and slope != 0:
         return TREND_UP if slope > 0 else TREND_DOWN
+    widths = [w for w in ind.bollinger(closes)[3] if w is not None][-120:]
+    if len(widths) >= 50 and sum(w < widths[-1] for w in widths) / len(widths) < 0.20:
+        return SQUEEZE
     if adx < 20:
         return RANGE
     return NEUTRAL

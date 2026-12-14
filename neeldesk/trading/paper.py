@@ -215,10 +215,10 @@ class PaperExecutor(Executor):
                 need = avg * filled / (leverage or 1) + avg * filled * rules.taker
                 if need > (await self.account()).available:
                     raise OrderRejected("margin is insufficient")
-            status = "FILLED" if filled == qty else ("PARTIALLY_FILLED" if filled else "EXPIRED")
+            status = "FILLED" if filled == qty else "EXPIRED"  # an IOC remainder never rests
             if filled:
                 await self._apply(symbol, side, filled, avg, cid, rules.taker, best, leverage)
-            self.done[cid] = {"status": status if filled < qty else "FILLED", "filled": str(filled), "avg": str(avg)}
+            self.done[cid] = {"status": status, "filled": str(filled), "avg": str(avg)}
             await self._save()
         await self._changed(symbol)
         return OrderResult(cid, status, filled, avg)
