@@ -40,6 +40,8 @@ class SetupInput:
     h4: list[Candle]
     funding: float | None = None
     oi: list[float] = field(default_factory=list)
+    r1: str = ""  # regimes may be passed in when the caller has them cached
+    r4: str = ""
 
 
 def _r_targets(price: float, stop: float, sign: int) -> list[tuple[float, float]]:
@@ -58,7 +60,8 @@ def _make(setup, x: SetupInput, direction, stop, params, regime, targets=None, b
 
 
 def s1_trend_pullback(x: SetupInput, p: dict) -> Signal | None:
-    r4, r1 = rg.classify(x.h4, p["shock_atr_mult"]), rg.classify(x.h1, p["shock_atr_mult"])
+    r4 = x.r4 or rg.classify(x.h4, p["shock_atr_mult"])
+    r1 = x.r1 or rg.classify(x.h1, p["shock_atr_mult"])
     if r4 != r1 or r1 not in (rg.TREND_UP, rg.TREND_DOWN):
         return None
     sign = 1 if r1 == rg.TREND_UP else -1
@@ -84,7 +87,11 @@ def s1_trend_pullback(x: SetupInput, p: dict) -> Signal | None:
 def s2_volatility_breakout(x: SetupInput, p: dict) -> Signal | None:
     bar = x.m15[-1]
     history = [c for c in x.h1 if c.close_time < bar.open_time]
-    if rg.classify(history, p["shock_atr_mult"]) != rg.SQUEEZE or len(history) < 20:
+    if len(history) < 70:
+        return None
+    # The squeeze is judged on the hours before the breakout bar.
+    regime = x.r1 if x.r1 and history[-1].close_time == x.h1[-1].close_time else rg.classify(history, p["shock_atr_mult"])
+    if regime != rg.SQUEEZE:
         return None
     hi, lo = max(c.high for c in history[-20:]), min(c.low for c in history[-20:])
     atr = ind.atr(x.m15)[-1]
@@ -100,7 +107,7 @@ def s2_volatility_breakout(x: SetupInput, p: dict) -> Signal | None:
 
 
 def s3_range_reversion(x: SetupInput, p: dict) -> Signal | None:
-    if rg.classify(x.h1, p["shock_atr_mult"]) != rg.RANGE:
+    if (x.r1 or rg.classify(x.h1, p["shock_atr_mult"])) != rg.RANGE:
         return None
     bar = x.m15[-1]
     history = [c for c in x.h1 if c.close_time < bar.open_time][-48:]
