@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from functools import lru_cache
 from decimal import Decimal
 from pathlib import Path
 from typing import Literal
@@ -152,6 +153,7 @@ def load_settings(env_file: Path | None = None, **extra) -> Settings:
     return Settings(**data)
 
 
+@lru_cache(maxsize=1)
 def code_version() -> str:
     h = hashlib.sha256()
     pkg = Path(__file__).resolve().parent

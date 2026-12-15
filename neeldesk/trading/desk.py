@@ -28,7 +28,10 @@ class Desk:
         self.kill: dict = {"active": False, "status": ""}
         self.reconciled: dict[str, bool] = {}
         self.preflight: dict = {}
-        self.config_hash = config_hash(settings)
+
+    @property
+    def config_hash(self) -> str:
+        return config_hash(self.s)
 
     def add_engine(self, engine: BookEngine) -> None:
         self.engines[engine.book] = engine

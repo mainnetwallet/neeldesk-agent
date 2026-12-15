@@ -448,7 +448,9 @@ class BookEngine:
         await self.move(t, CLOSED, t.reason or "closed")
         await self.event("TRADE", "CLOSED", f"{t.reason}: net {D(t.net):.4f} USDT ({t.r:+.2f}R)", t)
         if self.on_closed:
-            await self.on_closed(t)
+            result = self.on_closed(t)
+            if asyncio.iscoroutine(result):
+                await result
 
     async def close(self, trade_id: str, reason: str) -> None:
         async with self.lock:
