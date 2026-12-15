@@ -133,7 +133,7 @@ class TradePlan(_Strict):
     direction: Literal["LONG", "SHORT"]
     trigger: Trigger
     entry_zone: list[float] = Field(min_length=2, max_length=2)
-    stop_loss: float
+    stop_loss: float = Field(gt=0)
     take_profits: list[TakeProfit]
     trail: Trail
     margin_pct: float  # percent of the book's equity put up as margin (25 = 25%)

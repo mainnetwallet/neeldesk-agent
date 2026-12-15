@@ -469,6 +469,14 @@ def create_api(app, auth: Auth, stop_event: asyncio.Event | None = None, control
             stop_event.set()
         return ok()
 
+    @api.post("/_control/kill")
+    async def control_kill(request: Request):
+        host = client_ip(request)
+        token = request.headers.get("x-control-token", "")
+        if host not in ("127.0.0.1", "::1") or not control_token or not hmac.compare_digest(token, control_token):
+            raise HTTPException(403, "forbidden")
+        return ok(status=await app.desk.kill_switch("cli"))
+
     # ---- the built dashboard -----------------------------------------------------------------------
     if (DIST / "index.html").exists():
         api.mount("/assets", StaticFiles(directory=DIST / "assets"), name="assets")

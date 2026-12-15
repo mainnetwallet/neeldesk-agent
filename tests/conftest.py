@@ -54,8 +54,23 @@ class Rig:
                            venue=self.venue if self.kind == "live" else None)
 
 
+async def new_store():
+    """MemoryStore by default. With NEELDESK_TEST_STORE=pg the same tests run against PostgreSQL."""
+    import os
+
+    if os.environ.get("NEELDESK_TEST_STORE") == "pg":
+        from neeldesk.store import PgStore
+
+        store = PgStore(os.environ["TEST_DATABASE_URL"])
+        await store.open()
+        await store.migrate()
+        await store.pool.execute("truncate docs")
+        return store
+    return MemoryStore()
+
+
 async def build(kind="paper", *, store=None, market=None, s=None, venue=None) -> Rig:
-    store = store or MemoryStore()
+    store = store or await new_store()
     market = market or make_market()
     s = s or settings()
     desk = Desk(store, s)

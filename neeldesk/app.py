@@ -85,6 +85,9 @@ class App:
             doc = {"id": secrets.token_hex(4)}
             await self.store.put("kv", "instance", doc)
         self.instance_id = doc["id"]
+        for key, value in (await self.store.get("kv", "runtime_settings") or {}).items():
+            if hasattr(self.s, key):
+                setattr(self.s, key, value)  # changed from the dashboard earlier; the file is not rewritten
         log.info("NEELDESK %s instance %s env %s", __version__, self.instance_id, self.s.neeldesk_env)
         for key, value in self.s.overrides().items():
             log.info("setting override: %s=%s", key, value)

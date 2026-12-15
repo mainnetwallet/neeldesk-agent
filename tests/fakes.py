@@ -16,49 +16,7 @@ from neeldesk.domain import Candle, SymbolInfo, TradePlan
 from neeldesk.market.data import MarketData
 from neeldesk.util import D, TF_MS, iso, now_ms
 
-SYM = "TESTUSDT"
-
-
-def symbol_info(symbol=SYM, **kw) -> SymbolInfo:
-    base = dict(symbol=symbol, status="TRADING", contract_type="PERPETUAL", quote="USDT", onboard_date=0,
-                tick=D("0.01"), step=D("0.001"), min_qty=D("0.001"), max_qty=D("10000"),
-                market_step=D("0.001"), market_min_qty=D("0.001"), market_max_qty=D("5000"),
-                min_notional=D("5"), percent_up=D("1.1"), percent_down=D("0.9"))
-    base.update(kw)
-    return SymbolInfo(**base)
-
-
-def candles(tf: str, n: int = 200, price: float = 100.0, end: int | None = None) -> list[Candle]:
-    step = TF_MS[tf]
-    end = (end or now_ms()) // step * step
-    out = []
-    for i in range(n):
-        start = end - (n - i) * step
-        base = price + math.sin(i / 7) * 0.8
-        out.append(Candle(start, base, base + 0.6, base - 0.6, base + math.cos(i / 7) * 0.2, 100.0,
-                          start + step - 1, 50.0))
-    return out
-
-
-def set_price(market: MarketData, price, symbol=SYM, depth="1000") -> None:
-    p = D(price)
-    market.set_mark(symbol, p)
-    market.lasts[symbol] = (p, now_ms())
-    tick = D("0.01")
-    market.set_book(symbol, [(p - tick, D(depth)), (p - 2 * tick, D(depth))],
-                    [(p + tick, D(depth)), (p + 2 * tick, D(depth))])
-
-
-def make_market(*symbols) -> MarketData:
-    market = MarketData()
-    for symbol in symbols or (SYM,):
-        market.symbols[symbol] = symbol_info(symbol)
-        for tf in ("1m", "5m", "15m", "1h", "4h", "1d"):
-            for c in candles(tf):
-                market.add_candle(symbol, tf, c)
-        set_price(market, "100", symbol)
-        market.funding[symbol] = {"rate": "0.0001", "next_time": now_ms() + 3_600_000}
-    return market
+from neeldesk.ops.synthetic import SYM, candles, make_market, plan, set_price, symbol_info  # noqa: E402,F401
 
 
 def settings(**kw) -> Settings:
@@ -67,21 +25,6 @@ def settings(**kw) -> Settings:
                 data_max_age_s=30)
     base.update(kw)
     return Settings(**base)
-
-
-def plan(symbol=SYM, direction="LONG", **kw) -> TradePlan:
-    long = direction == "LONG"
-    base = dict(
-        plan_id=kw.pop("plan_id", "p1"), decision_id="d1", setup="AGENT", regime="TREND_UP", symbol=symbol,
-        direction=direction, trigger={"type": "MARKET", "timeframe": "15m", "price": 100},
-        entry_zone=[99.5, 100.5], stop_loss=95 if long else 105,
-        take_profits=[{"r": None, "price": 106 if long else 94, "close_pct": 30},
-                      {"r": None, "price": 112 if long else 88, "close_pct": 30}],
-        trail={"mode": "ATR", "atr_mult": 2.5}, margin_pct=50.0, leverage=5, invalidation=[],
-        valid_until=iso(now_ms() + 3_600_000), time_stop_bars=0, confidence=0.6, size_reason="test",
-        thesis="test", evidence=[])
-    base.update(kw)
-    return TradePlan(**base)
 
 
 class FakeBinance:
@@ -98,6 +41,9 @@ class FakeBinance:
         self.fail: dict[str, list] = {}  # "POST /fapi/v1/order" -> queued failures
         self.next_id = 1
         self.fill_cap: Decimal | None = None
+        self.restrictions = {"enableWithdrawals": False, "enableFutures": True, "ipRestrict": True,
+                             "enableReading": True}
+        self.hedge_mode = False
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self.handle)
@@ -191,7 +137,57 @@ class FakeBinance:
         except ApiError as exc:
             return httpx.Response(400, json={"code": exc.code, "msg": exc.msg})
 
+    def _public(self, path, p):
+        """Public market-data routes, served from the synthetic market."""
+        m = self.market
+        if path == "/fapi/v1/exchangeInfo":
+            return {"symbols": [{
+                "symbol": i.symbol, "status": i.status, "contractType": i.contract_type, "quoteAsset": i.quote,
+                "onboardDate": i.onboard_date, "filters": [
+                    {"filterType": "PRICE_FILTER", "tickSize": str(i.tick)},
+                    {"filterType": "LOT_SIZE", "stepSize": str(i.step), "minQty": str(i.min_qty), "maxQty": str(i.max_qty)},
+                    {"filterType": "MARKET_LOT_SIZE", "stepSize": str(i.market_step), "minQty": str(i.market_min_qty),
+                     "maxQty": str(i.market_max_qty)},
+                    {"filterType": "MIN_NOTIONAL", "notional": str(i.min_notional)},
+                    {"filterType": "PERCENT_PRICE", "multiplierUp": str(i.percent_up), "multiplierDown": str(i.percent_down)}]}
+                for i in m.symbols.values()]}
+        if path == "/fapi/v1/klines":
+            rows = m.candles.get((p["symbol"], p["interval"]), [])[-int(p.get("limit", 500)):]
+            return [[c.open_time, str(c.open), str(c.high), str(c.low), str(c.close), str(c.volume), c.close_time,
+                     "0", 0, "0", str(c.taker_buy), "0"] for c in rows]
+        if path == "/fapi/v1/ticker/24hr":
+            out = []
+            for sym in m.symbols:
+                px = m.last(sym)
+                out.append({"symbol": sym, "lastPrice": str(px), "quoteVolume": "900000000", "highPrice": str(px * D("1.03")),
+                            "lowPrice": str(px * D("0.97")), "priceChangePercent": "1.5"})
+            return out
+        if path == "/fapi/v1/ticker/bookTicker":
+            return [{"symbol": sym, "bidPrice": str(b.best_bid), "askPrice": str(b.best_ask)}
+                    for sym, b in m.books.items()]
+        if path == "/fapi/v1/depth":
+            b = m.books[p["symbol"]]
+            return {"bids": [[str(a), str(q)] for a, q in b.bids], "asks": [[str(a), str(q)] for a, q in b.asks]}
+        if path == "/fapi/v1/premiumIndex":
+            px = m.mark(p["symbol"])
+            f = m.funding.get(p["symbol"], {"rate": "0.0001", "next_time": now_ms() + 3_600_000})
+            return {"markPrice": str(px), "indexPrice": str(px), "lastFundingRate": f["rate"],
+                    "nextFundingTime": f["next_time"]}
+        if path == "/futures/data/openInterestHist":
+            return [{"timestamp": now_ms() - i * 3_600_000, "sumOpenInterest": "1000"} for i in range(30, 0, -1)]
+        if path == "/futures/data/globalLongShortAccountRatio":
+            return [{"longShortRatio": "1.1", "timestamp": now_ms()}]
+        if path == "/fapi/v1/fundingRate":
+            return []
+        if path == "/sapi/v1/account/apiRestrictions":
+            return self.restrictions
+        raise KeyError(path)
+
     def _route(self, method, path, p):
+        try:
+            return self._public(path, p)
+        except KeyError:
+            pass
         if path == "/fapi/v1/time":
             return {"serverTime": now_ms()}
         if path == "/fapi/v3/account":
@@ -211,7 +207,7 @@ class FakeBinance:
         if path in ("/fapi/v1/leverage", "/fapi/v1/marginType"):
             return {}
         if path == "/fapi/v1/positionSide/dual":
-            return {"dualSidePosition": False}
+            return {"dualSidePosition": self.hedge_mode}
         if path == "/fapi/v1/order":
             if method == "POST":
                 if p["newClientOrderId"] in self.orders:

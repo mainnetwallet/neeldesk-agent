@@ -1,0 +1,28 @@
+# systemd unit template. `neeldesk install-service` fills in the @...@ fields and installs it.
+# Start with: sudo systemctl enable --now neeldesk      Logs: journalctl -u neeldesk -f
+[Unit]
+Description=NEELDESK autonomous trading desk
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+WorkingDirectory=@ROOT@
+ExecStart=@PYTHON@ -m neeldesk start
+# Graceful stop: the app closes its loops in order, then exits 0. Exchange stops stay in place.
+ExecStop=@PYTHON@ -m neeldesk stop
+TimeoutStopSec=90
+Restart=on-failure
+RestartSec=10
+# Exit 3 = already running, 4 = configuration error: restarting will not help.
+RestartPreventExitStatus=3 4
+StartLimitIntervalSec=0
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=read-only
+ReadWritePaths=@ROOT@
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
