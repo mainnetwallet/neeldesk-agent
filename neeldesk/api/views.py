@@ -184,8 +184,11 @@ async def feed(app, limit: int = 40) -> list[dict]:
 
 
 def ticker_strip(app) -> list[dict]:
-    out = []
-    for symbol in ("BTCUSDT", "ETHUSDT"):
+    out, seen = [], set()
+    for symbol in ["BTCUSDT", "ETHUSDT", *app.universe[:10], *sorted(app.held_symbols())]:
+        if symbol in seen:
+            continue
+        seen.add(symbol)
         price = app.market.last(symbol)
         t = app.market.ticker.get(symbol, {})
         if price:
@@ -195,7 +198,8 @@ def ticker_strip(app) -> list[dict]:
 
 def status(app) -> dict:
     d = app.desk
-    ages = [app.market.age_s(x) for x in app.feed.symbols[:5]]
+    watched = [x for x in ["BTCUSDT", *app.universe[:5], *sorted(app.held_symbols())] if x in app.market.books]
+    ages = [app.market.age_s(x) for x in watched]
     worst = max([a for a in ages if a != float("inf")] or [None], key=lambda a: a or 0)
     usage = app.llm.usage.to_dict()
     return {
@@ -240,10 +244,24 @@ def symbol_view(app, symbol: str, tf: str = "15m", limit: int = 300) -> dict:
                  "asks": [[str(p), str(q)] for p, q in (book.asks[:12] if book else [])],
                  "spread_bps": float(book.spread_bps) if book and book.spread_bps is not None else None,
                  "age_s": max(0, (now_ms() - book.ts) / 1000) if book else None},
-        "tape": list(m.tape.get(symbol, []))[-30:], "mark": s(m.mark(symbol)) if m.mark(symbol) else None,
+        "regime": app.shadow.regime(symbol), "tape": list(m.tape.get(symbol, []))[-30:], "mark": s(m.mark(symbol)) if m.mark(symbol) else None,
         "funding": m.funding.get(symbol), "tfs": ["1m", "5m", "15m", "1h", "4h", "1d"],
         "markers": [],
     }
+
+
+def market_view(app, symbol: str) -> dict | None:
+    """The fast-moving part for one symbol: order book, tape, mark. Pushed to each client over the WebSocket."""
+    m = app.market
+    if symbol not in m.symbols:
+        return None
+    book = m.books.get(symbol)
+    return {"symbol": symbol, "mark": s(m.mark(symbol)) if m.mark(symbol) else None,
+            "book": {"bids": [[str(p), str(q)] for p, q in (book.bids[:12] if book else [])],
+                     "asks": [[str(p), str(q)] for p, q in (book.asks[:12] if book else [])],
+                     "spread_bps": float(book.spread_bps) if book and book.spread_bps is not None else None,
+                     "age_s": max(0, (now_ms() - book.ts) / 1000) if book else None},
+            "tape": list(m.tape.get(symbol, []))[-30:], "funding": m.funding.get(symbol)}
 
 
 async def markers(app, symbol: str) -> list[dict]:

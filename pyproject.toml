@@ -23,7 +23,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pytest-asyncio>=0.24"]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "playwright>=1.49"]
 linux = ["uvloop>=0.20; sys_platform == 'linux'"]
 
 [tool.setuptools.packages.find]

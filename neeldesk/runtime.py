@@ -76,7 +76,7 @@ def _restrict(path: Path) -> None:
 
 
 async def serve(s: Settings, *, store=None, streams: bool = True, transport=None, llm_transport=None,
-                install_signals: bool = True) -> int:
+                install_signals: bool = True, on_ready=None) -> int:
     """Run until stopped. Returns a process exit code."""
     s.run_dir.mkdir(parents=True, exist_ok=True)
     if s.dashboard_host not in LOOPBACK and not s.dashboard_password_hash:
@@ -121,6 +121,8 @@ async def serve(s: Settings, *, store=None, streams: bool = True, transport=None
         _restrict(control_path(s))
         if not auth.configured:
             log.warning("no dashboard password is set: the dashboard cannot be logged into (run `neeldesk setup`)")
+        if on_ready:
+            await on_ready(app, auth)
         log.info("NEELDESK is up: http://%s:%s", s.dashboard_host, s.dashboard_port)
         if install_signals:
             loop = asyncio.get_running_loop()

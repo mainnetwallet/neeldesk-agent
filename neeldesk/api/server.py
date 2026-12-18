@@ -222,6 +222,24 @@ def create_api(app, auth: Auth, stop_event: asyncio.Event | None = None, control
                          "meeting": await app.store.get("meetings", trade.get("decision_id", "-")),
                          "events": await app.store.find("events", {"trade_id": trade_id}, limit=200)})
 
+    @api.get("/api/fills")
+    async def fills(book: str = "", limit: int = 100, s=Depends(session)):
+        out = []
+        for b in ([book] if book in (PAPER, LIVE) else [PAPER, LIVE]):
+            for t in await app.store.find("trades", {"book": b}, limit=200):
+                for f in t.get("fills", []):
+                    out.append({"ts": f["ts"], "book": b, "symbol": t["symbol"], "side": f["side"], "qty": f["qty"],
+                                "price": f["price"], "fee": f.get("fee", "0"), "trade_id": t["id"], "setup": t["setup"]})
+        out.sort(key=lambda f: f["ts"], reverse=True)
+        return jsonable(out[:min(limit, 500)])
+
+    @api.get("/api/logs")
+    async def logs(level: str = "", limit: int = 200, s=Depends(session)):
+        where = {"level": level} if level in ("INFO", "WARNING", "CRITICAL", "TRADE") else None
+        rows = await app.store.find("events", where, limit=min(limit, 1000))
+        return jsonable([{k: e.get(k) for k in ("ts", "level", "kind", "book", "symbol", "message", "trade_id")}
+                         for e in rows])
+
     @api.get("/api/performance")
     async def performance(s=Depends(session)):
         return jsonable(await views.cached(app, "performance", 15, lambda: views.performance(app)))
@@ -423,20 +441,24 @@ def create_api(app, auth: Auth, stop_event: asyncio.Event | None = None, control
         return ok(id=job_id)
 
     # ---- live push -------------------------------------------------------------------------------
-    clients: set[WebSocket] = set()
+    clients: dict[WebSocket, str] = {}
     state = {"task": None}
 
     async def pump():
         while clients:
             try:
-                payload = json.dumps(json.loads(dumps(await views.snapshot(app))))
+                base = json.loads(dumps(await views.snapshot(app)))
+                error = None
             except Exception as exc:
-                payload = json.dumps({"error": f"{type(exc).__name__}: {exc}"})
-            for ws in list(clients):
+                base, error = {}, f"{type(exc).__name__}: {exc}"
+            for ws, symbol in list(clients.items()):
                 try:
-                    await ws.send_text(payload)
+                    if error:
+                        await ws.send_text(json.dumps({"error": error}))
+                    else:
+                        await ws.send_text(json.dumps({**base, "market": json.loads(dumps(views.market_view(app, symbol)))}))
                 except Exception:
-                    clients.discard(ws)
+                    clients.pop(ws, None)
             await asyncio.sleep(1)
         state["task"] = None
 
@@ -447,16 +469,21 @@ def create_api(app, auth: Auth, stop_event: asyncio.Event | None = None, control
             await ws.close(code=4401)
             return
         await ws.accept()
-        clients.add(ws)
+        clients[ws] = "BTCUSDT"
         if state["task"] is None:
             state["task"] = asyncio.create_task(pump())
         try:
             while True:
-                await ws.receive_text()
+                try:
+                    wanted = str(json.loads(await ws.receive_text()).get("symbol", "")).upper()
+                except ValueError:
+                    continue
+                if wanted in app.market.symbols:
+                    clients[ws] = wanted
         except WebSocketDisconnect:
             pass
         finally:
-            clients.discard(ws)
+            clients.pop(ws, None)
 
     # ---- local stop ------------------------------------------------------------------------------
     @api.post("/_control/stop")
