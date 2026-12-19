@@ -166,6 +166,13 @@ def step_install() -> bool:
         print("  creating the virtual environment (.venv)")
         if subprocess.call([*py, "-m", "venv", str(VENV)]):
             print("  could not create the virtual environment")
+            if not IS_WIN:
+                print("  on Ubuntu/Debian this usually means:  sudo apt install python3.12-venv")
+            return False
+    if subprocess.call([str(PY), "-m", "pip", "--version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL):
+        print("  the virtual environment has no pip; adding it")
+        if subprocess.call([str(PY), "-m", "ensurepip", "--upgrade"]):
+            print("  could not add pip to .venv; delete the .venv folder and run setup again")
             return False
     stamp = VENV / ".neeldesk-lock"
     want = _sha(ROOT / "requirements.lock")
