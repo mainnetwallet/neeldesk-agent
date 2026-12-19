@@ -32,10 +32,13 @@ for PAPER and demo.
 
 ## 2. Linux VPS (Ubuntu 22.04 / 24.04)
 
+The repository is private; see "Get the code onto your PC or VPS" in README.md for the read-only deploy key that fits a VPS.
+
+
 ```bash
 # as a normal user with sudo, not root
 sudo apt update && sudo apt install -y git python3.12 python3.12-venv postgresql nodejs npm chrony ufw
-git clone <your-repository-url> neeldesk && cd neeldesk
+git clone https://github.com/mainnetwallet/neeldesk-agent.git neeldesk && cd neeldesk
 ./neeldesk.sh setup
 ```
 
@@ -82,7 +85,7 @@ the internet. Binding `DASHBOARD_HOST` to anything other than loopback is refuse
 winget install -e --id Python.Python.3.12
 winget install -e --id OpenJS.NodeJS.LTS
 winget install -e --id PostgreSQL.PostgreSQL.16
-git clone <your-repository-url> neeldesk
+git clone https://github.com/mainnetwallet/neeldesk-agent.git neeldesk
 cd neeldesk
 powershell -ExecutionPolicy Bypass -File .\neeldesk.ps1 setup
 powershell -ExecutionPolicy Bypass -File .\neeldesk.ps1 start

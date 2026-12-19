@@ -34,13 +34,48 @@ stops, manage it, and review it afterwards. It runs in two separate books:
   Performance, Playbook, Backtest and Settings pages. Dark and light, single column on a phone.
 - Telegram alerts and `/status`, `/pause`, `/closeall` (asks to confirm) for whitelisted chat IDs only.
 
+## Get the code onto your PC or VPS
+
+The repository is **private**: <https://github.com/mainnetwallet/neeldesk-agent>. Git needs to prove it is you.
+Pick one way; do not paste a token into a chat, a script or a file in the project.
+
+**A. GitHub CLI (simplest on a PC).** Install it ([cli.github.com](https://cli.github.com/) or `winget install -e --id GitHub.cli`), then:
+
+```
+gh auth login
+gh repo clone mainnetwallet/neeldesk-agent neeldesk
+```
+
+**B. SSH deploy key (best for a VPS; read-only, one repository).**
+
+```bash
+ssh-keygen -t ed25519 -f ~/.ssh/neeldesk_deploy -N "" -C "neeldesk-vps"
+cat ~/.ssh/neeldesk_deploy.pub     # GitHub: repository -> Settings -> Deploy keys -> Add (leave "Allow write access" OFF)
+GIT_SSH_COMMAND="ssh -i ~/.ssh/neeldesk_deploy -o IdentitiesOnly=yes" git clone git@github.com:mainnetwallet/neeldesk-agent.git neeldesk
+cd neeldesk && git config core.sshCommand "ssh -i ~/.ssh/neeldesk_deploy -o IdentitiesOnly=yes"
+```
+
+**C. Fine-grained token.** GitHub -> Settings -> Developer settings -> Fine-grained tokens: this repository only, permission
+"Contents: Read-only", short expiry. When `git clone https://github.com/mainnetwallet/neeldesk-agent.git` asks for a password, paste the token
+(Windows Credential Manager and `git credential` store it; it never goes into the project).
+
+## Run it on a PC or a VPS: the short version
+
+1. Get the code (above), `cd neeldesk`.
+2. `setup`: checks Python 3.12, PostgreSQL 16 and Node, builds everything, creates the database and `.env`, asks for a dashboard password.
+3. Edit `.env`: for PAPER with real prices set `NEELDESK_ENV=prod` and leave `ALLOW_LIVE=false` (no API key is needed, no order can be sent); add `OPENAI_API_KEY` for the AI agents.
+4. `start` (PC: leave the window open, or `start --background`; VPS: `install-service` so it starts at boot and restarts after a crash).
+5. Open <http://127.0.0.1:8420> (VPS: through an SSH tunnel, see below).
+6. Update later: `git pull`, then `setup` again (it only rebuilds what changed), then `restart`.
+7. Stop: `stop`. This leaves exchange stop orders in place.
+
 ## Quick start: Windows (PowerShell 5.1 or 7)
 
 You need Windows 10/11, [Python 3.12](https://www.python.org/downloads/), [PostgreSQL 16](https://www.postgresql.org/download/windows/)
 and [Node.js LTS](https://nodejs.org/). `setup` tells you what is missing and the `winget` command to install it.
 
 ```powershell
-git clone <your-repository-url> neeldesk
+git clone https://github.com/mainnetwallet/neeldesk-agent.git neeldesk
 cd neeldesk
 powershell -ExecutionPolicy Bypass -File .\neeldesk.ps1 setup
 powershell -ExecutionPolicy Bypass -File .\neeldesk.ps1 start
@@ -53,7 +88,7 @@ Administrator rights are needed only for `.\neeldesk.ps1 install-service`.
 
 ```bash
 sudo apt update && sudo apt install -y git python3.12 python3.12-venv postgresql nodejs npm
-git clone <your-repository-url> neeldesk
+git clone https://github.com/mainnetwallet/neeldesk-agent.git neeldesk
 cd neeldesk
 ./neeldesk.sh setup
 ./neeldesk.sh start --background
@@ -63,6 +98,8 @@ cd neeldesk
 The dashboard listens on `127.0.0.1:8420`. From your own computer use an SSH tunnel:
 `ssh -L 8420:127.0.0.1:8420 you@your-vps`, then open <http://127.0.0.1:8420>.
 For permanent remote access put Caddy (HTTPS) in front, see [RUNBOOK.md](RUNBOOK.md).
+
+To keep it running after you log out and start at boot: `./neeldesk.sh install-service` then `sudo systemctl enable --now neeldesk`.
 
 If `python3.12` is not in your Ubuntu release, install it from the deadsnakes PPA, or use any Python 3.12+.
 No Docker is used anywhere.
