@@ -72,9 +72,10 @@ async def test_a_stale_feed_greys_the_panels_and_shows_its_age(tmp_path):
         await login(page)
         for book in h.app.market.books.values():
             book.ts -= 90_000  # the order book stopped updating a minute and a half ago
-        await page.wait_for_selector("[data-testid=stale-tag]", timeout=8000)
-        text = await page.inner_text("[data-testid=stale-tag] >> nth=0")
-        assert text.startswith("STALE") and "s" in text
+        # a panel with no price data says "no data"; the ones that have it must show how old it is
+        await page.wait_for_function(
+            "[...document.querySelectorAll('[data-testid=stale-tag]')].some(e => /^STALE\\s+\\d+\\s*(s|m)/.test(e.innerText.trim()))",
+            timeout=10000)
         await page.wait_for_function("document.querySelectorAll('.panel.stale').length >= 3 && "
                                      "document.querySelector('[data-testid=conn]').innerText.includes('STALE')", timeout=8000)
         await browser.close()

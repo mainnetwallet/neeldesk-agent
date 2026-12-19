@@ -92,8 +92,25 @@ def create_api(app, auth: Auth, stop_event: asyncio.Event | None = None, control
     api.state.auth = auth
 
     # ---- helpers ---------------------------------------------------------------------------------
+    LOOPBACK = ("127.0.0.1", "::1")
+
     def client_ip(request: Request) -> str:
-        return request.client.host if request.client else "?"
+        """The peer address. Behind a reverse proxy on this machine (Caddy) the peer is loopback for everyone, so the
+        login limiter would lock all users together; there the proxy's X-Forwarded-For (last hop, appended by the
+        proxy) is used. Only a loopback peer is believed, so a remote client cannot spoof it."""
+        peer = request.client.host if request.client else "?"
+        if peer in LOOPBACK:
+            fwd = request.headers.get("x-forwarded-for", "").split(",")[-1].strip()
+            if fwd:
+                return fwd
+        return peer
+
+    def local_control(request: Request) -> bool:
+        """/_control/* is for the CLI on this machine: loopback peer, no proxy header, and the secret token."""
+        peer = request.client.host if request.client else "?"
+        token = request.headers.get("x-control-token", "")
+        return (peer in LOOPBACK and "x-forwarded-for" not in request.headers and "forwarded" not in request.headers
+                and bool(control_token) and hmac.compare_digest(token, control_token))
 
     def session(request: Request):
         s = auth.get(request.cookies.get(COOKIE))
@@ -488,9 +505,7 @@ def create_api(app, auth: Auth, stop_event: asyncio.Event | None = None, control
     # ---- local stop ------------------------------------------------------------------------------
     @api.post("/_control/stop")
     async def control_stop(request: Request):
-        host = client_ip(request)
-        token = request.headers.get("x-control-token", "")
-        if host not in ("127.0.0.1", "::1") or not control_token or not hmac.compare_digest(token, control_token):
+        if not local_control(request):
             raise HTTPException(403, "forbidden")
         if stop_event:
             stop_event.set()
@@ -498,9 +513,7 @@ def create_api(app, auth: Auth, stop_event: asyncio.Event | None = None, control
 
     @api.post("/_control/kill")
     async def control_kill(request: Request):
-        host = client_ip(request)
-        token = request.headers.get("x-control-token", "")
-        if host not in ("127.0.0.1", "::1") or not control_token or not hmac.compare_digest(token, control_token):
+        if not local_control(request):
             raise HTTPException(403, "forbidden")
         return ok(status=await app.desk.kill_switch("cli"))
 

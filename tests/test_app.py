@@ -29,7 +29,7 @@ async def make_app(**kw):
         set_price(market, "100", symbol)
     fake = FakeBinance(market)
     llm = FakeLLM(plan=draft())
-    s = settings(openai_api_key="sk-test-000000", min_listing_age_days=0, **kw)
+    s = settings(**{"openai_api_key": "sk-test-000000", "min_listing_age_days": 0, **kw})
     app = App(s, MemoryStore(), transport=fake.transport(), llm_transport=llm.transport(), streams=False)
     await app.build()
     await app.public.sync_time()
