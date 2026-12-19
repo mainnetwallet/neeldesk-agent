@@ -1,0 +1,115 @@
+# NEELDESK CI. Runs the same checks on Windows and Ubuntu.
+# Note: nothing here ever places an order or contacts Binance; every exchange is a test fake.
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    timeout-minutes: 40
+    env:
+      PYTHONUTF8: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.lock
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install Python dependencies (locked, hashed)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --require-hashes -r requirements-dev.lock
+
+      - name: Dashboard - install, type-check and build, unit tests
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          npm test
+
+      - name: Browsers for the Playwright tests
+        run: python -m playwright install --with-deps chromium
+        if: runner.os == 'Linux'
+
+      - name: Browsers for the Playwright tests (Windows)
+        run: python -m playwright install chromium
+        if: runner.os == 'Windows'
+
+      # ---- PostgreSQL ------------------------------------------------------
+      - name: PostgreSQL (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo systemctl start postgresql
+          sudo -u postgres psql -c "CREATE ROLE neeldesk LOGIN PASSWORD 'neeldesk' CREATEDB"
+          sudo -u postgres psql -c "CREATE DATABASE neeldesk_test OWNER neeldesk"
+          echo "TEST_DATABASE_URL=postgresql://neeldesk:neeldesk@localhost/neeldesk_test" >> "$GITHUB_ENV"
+          echo "NEELDESK_TEST_STORE=pg" >> "$GITHUB_ENV"
+
+      - name: PostgreSQL (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          # The hosted Windows image ships PostgreSQL but leaves the service stopped.
+          $svc = Get-Service | Where-Object { $_.Name -like 'postgresql*' } | Select-Object -First 1
+          Set-Service -Name $svc.Name -StartupType Manual
+          Start-Service -Name $svc.Name
+          $bin = Join-Path $env:PGROOT 'bin'
+          $env:PGPASSWORD = 'root'
+          & "$bin\psql.exe" -U postgres -h localhost -c "CREATE ROLE neeldesk LOGIN PASSWORD 'neeldesk' CREATEDB"
+          & "$bin\psql.exe" -U postgres -h localhost -c "CREATE DATABASE neeldesk_test OWNER neeldesk"
+          "TEST_DATABASE_URL=postgresql://neeldesk:neeldesk@localhost/neeldesk_test" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "NEELDESK_TEST_STORE=pg" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "$bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      # ---- Tests -----------------------------------------------------------
+      - name: Python tests (whole suite against PostgreSQL)
+        run: python -m pytest -q --ignore=tests/e2e
+
+      - name: Browser tests (Desk 1920x1080, states, mobile 390px)
+        run: python -m pytest tests/e2e -q
+
+      - name: Wrapper under Windows PowerShell 5.1
+        if: runner.os == 'Windows'
+        shell: powershell   # this is Windows PowerShell 5.1, not pwsh 7
+        run: |
+          $PSVersionTable.PSVersion
+          if ($PSVersionTable.PSVersion.Major -ne 5) { throw "expected Windows PowerShell 5.1" }
+          .\neeldesk.ps1 --help
+          if ($LASTEXITCODE -ne 0) { throw "neeldesk.ps1 --help failed" }
+          $tokens = $null; $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path .\neeldesk.ps1), [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_.Message }; throw "neeldesk.ps1 does not parse" }
+
+      - name: Wrapper with a path containing spaces (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p "$RUNNER_TEMP/with space"
+          cp neeldesk.sh "$RUNNER_TEMP/with space/"
+          bash -n neeldesk.sh
+          ./neeldesk.sh --help
+
+      - name: CLI smoke test
+        run: |
+          python -m neeldesk --help
+          python -m neeldesk hash-password --help
