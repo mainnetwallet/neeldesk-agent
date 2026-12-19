@@ -215,3 +215,18 @@ async def test_theme_toggle_and_no_glow_animation(tmp_path):
         anim = await page.evaluate("[...document.querySelectorAll('*')].filter(e => getComputedStyle(e).animationName !== 'none' || getComputedStyle(e).textShadow !== 'none').length")
         assert anim == 0
         await browser.close()
+
+
+@pytest.mark.parametrize("zoom,width,height", [(125, 1536, 864), (150, 1280, 720)])
+async def test_browser_zoom_stays_usable(tmp_path, zoom, width, height):
+    """At 125 % and 150 % the page is 1536x864 / 1280x720 CSS pixels: no sideways scroll, no tiny text, every panel reachable."""
+    async with Harness(tmp_path) as h, async_playwright() as pw:
+        browser, page = await open_page(h, pw, width, height)
+        await login(page)
+        await asyncio.sleep(1.5)
+        g = await geometry(page)
+        assert g["sw"] <= g["cw"], f"sideways scroll at {zoom}%"
+        assert g["smallest"] >= 11, f"text below 11px at {zoom}%"
+        assert g["panels"] >= 8, f"panels missing at {zoom}%"
+        await page.screenshot(path=str(tmp_path / f"zoom{zoom}.png"))
+        await browser.close()

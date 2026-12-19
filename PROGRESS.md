@@ -20,7 +20,7 @@ Spec: `docs/reference/SPEC.md`. Choices: `DECISIONS.md`.
 |---|---|
 | Python, in-memory store | 183 passed |
 | Python, whole suite against PostgreSQL 16 | 183 passed |
-| Browser (Playwright, Chromium): Desk 1920×1080 with 10 panels, no scroll, no text under 11 px; loading, empty, error, stale; mobile 390 px; login rate limit; LIVE dialog and banner; kill switch; themes | 13 passed (the stale-feed test was made deterministic; re-run it a few times) |
+| Browser (Playwright, Chromium): Desk 1920×1080 with 10 panels, no scroll, no text under 11 px; loading, empty, error, stale; mobile 390 px; login rate limit; LIVE dialog and banner; kill switch; themes | 15 passed (includes 125 % and 150 % zoom; the stale-feed test was made deterministic) |
 | Dashboard unit tests (Vitest) | 11 passed |
 | Clean clone in a path with spaces: hashed-lock install, `setup` (twice), `start --background`, `status`, `/api/health`, second `start` refused, `stop` | worked on Linux |
 
@@ -33,7 +33,7 @@ Spec: `docs/reference/SPEC.md`. Choices: `DECISIONS.md`.
 - `setup --install` (automatic system package installation) was not run.
 - **No independent reviewer finished.** A separate review agent was started and stopped before reporting, so the safety review below is by the builder, with all the bias that implies. Get a second pair of eyes on `net/guard.py`, `trading/engine.py`, `trading/live.py` and the kill switch before any real money.
 - The dashboard screenshots and browser tests use clearly labelled synthetic data. No real performance figure exists, and the PAPER sensitivity (pessimistic/optimistic) report has no real results yet.
-- 125 % and 150 % browser zoom were not tested visually; only the 1920×1080 and 390 px layouts were.
+- At 125 % and 150 % browser zoom (1536×864 and 1280×720 CSS pixels) the Desk drops to a scrolling two-column page by design; it was checked for sideways scroll, text size and panel count, and one screenshot was reviewed, not every page.
 
 ## Safety review by the builder (findings and fixes)
 
