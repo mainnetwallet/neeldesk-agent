@@ -287,3 +287,31 @@ def test_service_templates_render_without_leftover_fields():
     assert not re.search(r"@(USER|ROOT|PYTHON|USERID)@", unit + task)
     assert "RestartPreventExitStatus=3 4" in unit and "-m neeldesk start" in unit
     assert "<RestartOnFailure>" in task and "BootTrigger" in task
+
+
+def test_pg_tools_are_found_outside_path(tmp_path, monkeypatch):
+    from neeldesk.ops import pgtools
+
+    for v in ("14", "16"):
+        d = tmp_path / "postgresql" / v / "bin"
+        d.mkdir(parents=True)
+        for exe in ("pg_dump", "pg_dump.exe"):
+            f = d / exe
+            f.write_text("#!/bin/sh\n")
+            f.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    monkeypatch.setattr(pgtools.glob, "glob", lambda pattern: [str(tmp_path / "postgresql" / v / "bin") for v in ("14", "16")]
+                        if pattern == "/usr/lib/postgresql/*/bin" else [])
+    found = pgtools.find_pg_tool("pg_dump")
+    assert found and "/16/" in found.replace("\\", "/")  # the newest version wins
+    assert pgtools.find_pg_tool("definitely_not_a_tool") is None
+
+
+def test_pg_client_version_is_read_from_real_version_strings(monkeypatch):
+    from neeldesk.ops import setup
+
+    for text, want in [("pg_dump (PostgreSQL) 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)", 16),
+                       ("pg_dump (PostgreSQL) 17.2", 17), ("pg_dump (PostgreSQL) 15.10 (Debian 15.10-0+deb12u1)", 15)]:
+        monkeypatch.setattr(setup, "_run", lambda cmd, t=text: t)
+        monkeypatch.setattr("neeldesk.ops.pgtools.find_pg_tool", lambda name: "/x/pg_dump")
+        assert setup.pg_client_version() == want

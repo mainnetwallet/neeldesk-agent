@@ -21,6 +21,7 @@ from urllib.parse import unquote, urlparse
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
+from .pgtools import find_pg_tool
 from ..config import ROOT, Settings
 
 MAGIC = b"NDBK1"
@@ -33,7 +34,7 @@ class BackupError(Exception):
 
 
 def _tool(name: str) -> str:
-    path = shutil.which(name) or shutil.which(name + ".exe")
+    path = find_pg_tool(name)
     if not path:
         raise BackupError(f"{name} was not found on PATH (install the PostgreSQL client tools)")
     return path

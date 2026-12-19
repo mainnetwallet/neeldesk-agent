@@ -49,10 +49,12 @@ def find_python312() -> list[str] | None:
 
 
 def pg_client_version() -> int | None:
-    path = shutil.which("pg_dump") or shutil.which("pg_dump.exe")
+    from .pgtools import find_pg_tool
+
+    path = find_pg_tool("pg_dump")
     if not path:
         return None
-    m = re.search(r"(\d+)(?:\.\d+)?", _run([path, "--version"]).split(")")[-1])
+    m = re.search(r"\(PostgreSQL\)\s*(\d+)", _run([path, "--version"])) or re.search(r"\b(\d+)\.\d+", _run([path, "--version"]))
     return int(m.group(1)) if m else None
 
 
